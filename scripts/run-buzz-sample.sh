@@ -144,26 +144,19 @@ fi
 
 cd "$PROJECT_ROOT"
 
-# Pick the highest netX.Y framework listed in the .csproj so the script never
-# needs updating when a new SDK year is added to TargetFrameworks.
+# Run the highest netX.Y framework the project targets with the installed SDK.  MSBuild evaluates the
+# .csproj, so frameworks that only a newer SDK builds are left out on older SDKs, and the script never
+# needs updating when a .NET release is added to TargetFrameworks.
 CSPROJ=$(find "$PROJECT_ROOT" -maxdepth 2 -name '*.csproj' | head -1)
 FRAMEWORK=""
 if [ -n "$CSPROJ" ]; then
-    FRAMEWORK=$(python3 - "$CSPROJ" <<'PYEOF'
-import sys, re
-try:
-    from xml.etree import ElementTree as ET
-    root = ET.parse(sys.argv[1]).getroot()
-    tfs = (root.findtext('.//TargetFrameworks') or
-           root.findtext('.//TargetFramework') or '')
-    nets = [(f.strip(), [int(x) for x in re.findall(r'\d+', f)])
-            for f in tfs.split(';') if re.match(r'^net\d', f.strip())]
-    if nets:
-        print(max(nets, key=lambda x: x[1])[0])
-except Exception:
-    pass
-PYEOF
-)
+    TFS=$(dotnet msbuild "$CSPROJ" -getProperty:TargetFrameworks 2>/dev/null | tr -d '\r' || true)
+    FRAMEWORK=$(python3 -c '
+import re, sys
+nets = [f.strip() for f in sys.argv[1].split(";") if re.match(r"^net\d", f.strip())]
+if nets:
+    print(max(nets, key=lambda f: [int(x) for x in re.findall(r"\d+", f)]))
+' "$TFS")
 fi
 
 # Run under a temporary application name so the quick start works before Program.cs is named.  The

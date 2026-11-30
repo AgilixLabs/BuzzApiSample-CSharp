@@ -770,19 +770,17 @@ PYEOF
 
         if [ "${#DOMAIN_IDS[@]}" -gt 0 ]; then
             printf 'Available domains:\n'
+            # Ask for the domain id itself, not a position in this list: domain ids are numbers
+            # too, so "pick a number or type an id" cannot tell the two apart.
+            width=0
+            for id in "${DOMAIN_IDS[@]}"; do
+                [ "${#id}" -gt "$width" ] && width=${#id}
+            done
             for i in "${!DOMAIN_IDS[@]}"; do
-                printf '  %2d. %-30s (id: %s)\n' "$((i+1))" "${DOMAIN_NAMES[$i]}" "${DOMAIN_IDS[$i]}"
+                printf '  %*s  %s\n' "$width" "${DOMAIN_IDS[$i]}" "${DOMAIN_NAMES[$i]}"
             done
             printf '\n'
-            printf 'Enter domain number or type the domainid directly: '
-            read -r domain_choice
-            if printf '%s' "$domain_choice" | grep -qE '^[0-9]+$' \
-               && [ "$domain_choice" -ge 1 ] \
-               && [ "$domain_choice" -le "${#DOMAIN_IDS[@]}" ] 2>/dev/null; then
-                TARGET_DOMAIN="${DOMAIN_IDS[$((domain_choice-1))]}"
-            else
-                TARGET_DOMAIN="$domain_choice"
-            fi
+            prompt_required "Domain id for the new account (from the list above)" TARGET_DOMAIN
         else
             prompt_required "Domain ID for the new account (e.g. //myschool)" TARGET_DOMAIN
         fi
