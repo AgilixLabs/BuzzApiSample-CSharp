@@ -562,24 +562,19 @@ if ($createNew -eq "Y") {
         elseif ($rawDomains)         { $domains = @($rawDomains) }
 
         # The Domain schema names this "id", not "domainid" -- reading "domainid" here
-        # yields an empty value, and selecting a domain by number then sends a blank
-        # domainid to CreateUsers2.  ("domainid" is the name used when *supplying* a
+        # yields an empty value, and the list would show no ids to choose from.  ("domainid" is the name used when *supplying* a
         # domain, e.g. the CreateUsers2 request field.)
         if ($domains.Count -gt 0) {
             Write-Host ""
             Write-Host "Available domains:"
-            $i = 1
+            # Ask for the domain id itself, not a position in this list: domain ids are numbers
+            # too, so "pick a number or type an id" cannot tell the two apart.
+            $width = ($domains | ForEach-Object { "$(Get-BuzzProp $_ 'id')".Length } | Measure-Object -Maximum).Maximum
             foreach ($d in $domains) {
-                Write-Host ("  {0,2}. {1,-30} (id: {2})" -f $i, (Get-BuzzProp $d 'name'), (Get-BuzzProp $d 'id'))
-                $i++
+                Write-Host ("  {0}  {1}" -f "$(Get-BuzzProp $d 'id')".PadLeft($width), (Get-BuzzProp $d 'name'))
             }
             Write-Host ""
-            $domainChoice = (Read-Host "Enter domain number or type the domainid directly").Trim()
-            if ($domainChoice -match '^\d+$' -and [int]$domainChoice -ge 1 -and [int]$domainChoice -le $domains.Count) {
-                $targetDomainId = Get-BuzzProp $domains[[int]$domainChoice - 1] 'id'
-            } else {
-                $targetDomainId = $domainChoice
-            }
+            $targetDomainId = (Read-Host "Domain id for the new account (from the list above)").Trim()
         } else {
             # An empty list is normal when the admin holds no ReadDomain right anywhere,
             # or when the domain simply has no child domains.  Not an error — just ask.
