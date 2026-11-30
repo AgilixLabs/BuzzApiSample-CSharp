@@ -1,0 +1,79 @@
+# Builds and checks the sample on every supported .NET SDK, and runs it against a real Buzz server when
+# the test credential is available (the BUZZ_TEST_* secrets; see TESTING.md).
+# Pull requests from forks get no secrets, so for them only the offline checks run.
+name: Tests
+
+on:
+  push:
+    branches: [master]
+  pull_request:
+  workflow_dispatch:
+  schedule:
+    - cron: '17 9 * * 1'   # weekly, to catch server-side changes such as API deprecations
+
+permissions:
+  contents: read
+
+concurrency:
+  group: tests-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    name: .NET ${{ matrix.sdk }} SDK (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        # Every supported .NET SDK.  Add each new release, and drop one once it reaches end of support.
+        sdk: ['10.0', '11.0']
+        os: [ubuntu-latest, windows-latest]
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-dotnet@v6
+        id: dotnet
+        with:
+          dotnet-version: ${{ matrix.sdk }}.x
+
+      - name: Use only the ${{ matrix.sdk }} SDK
+        shell: pwsh
+        run: dotnet new globaljson --sdk-version '${{ steps.dotnet.outputs.dotnet-version }}' --roll-forward latestFeature --force
+
+      - name: Write the test credential
+        id: credential
+        shell: pwsh
+        env:
+          BUZZ_TEST_SERVER_URL: ${{ secrets.BUZZ_TEST_SERVER_URL }}
+          BUZZ_TEST_OAUTH_USER_ID: ${{ secrets.BUZZ_TEST_OAUTH_USER_ID }}
+          BUZZ_TEST_OAUTH_KID: ${{ secrets.BUZZ_TEST_OAUTH_KID }}
+          BUZZ_TEST_PRIVATE_KEY: ${{ secrets.BUZZ_TEST_PRIVATE_KEY }}
+        run: |
+          if (-not $env:BUZZ_TEST_PRIVATE_KEY) {
+              Write-Output '::notice::No BUZZ_TEST_* secrets here, so the sample is not run against a server.'
+              exit 0
+          }
+          $key = Join-Path $env:RUNNER_TEMP 'buzz-test-key.pem'
+          Set-Content -Path $key -Value $env:BUZZ_TEST_PRIVATE_KEY -NoNewline
+          [ordered]@{
+              serverUrl              = $env:BUZZ_TEST_SERVER_URL
+              contactInformation     = '+https://github.com/${{ github.repository }}'
+              applicationInformation = 'GitHubActions'
+              oauthUserId            = $env:BUZZ_TEST_OAUTH_USER_ID
+              oauthKid               = $env:BUZZ_TEST_OAUTH_KID
+              privateKeyPath         = $key
+          } | ConvertTo-Json | Set-Content -Path buzz-config.json
+          "live=true" >> $env:GITHUB_OUTPUT
+
+      - name: Build, check, and run against the server
+        shell: pwsh
+        run: ./scripts/Test-BuzzSample.ps1 -Run
+
+      - name: Quick start (run-buzz-sample.sh)
+        if: steps.credential.outputs.live == 'true' && runner.os == 'Linux'
+        run: bash scripts/run-buzz-sample.sh
+
+      - name: Quick start (Run-BuzzSample.ps1)
+        if: steps.credential.outputs.live == 'true' && runner.os == 'Windows'
+        shell: pwsh
+        run: ./scripts/Run-BuzzSample.ps1
