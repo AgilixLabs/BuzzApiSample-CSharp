@@ -158,8 +158,9 @@ if (-not (Get-Command dotnet -ErrorAction SilentlyContinue)) {
 
 Push-Location $ProjectRoot
 try {
-    # Pick the highest netX.Y framework in the .csproj so no script update is
-    # needed when a new SDK year is added to TargetFrameworks.
+    # Run the highest netX.Y framework the project targets with the installed SDK.  MSBuild evaluates
+    # the .csproj, so frameworks that only a newer SDK builds are left out on older SDKs, and no script
+    # update is needed when a .NET release is added to TargetFrameworks.
     $csproj = Get-ChildItem -Path $ProjectRoot -Filter '*.csproj' -Recurse -File |
               Where-Object {
                   $rel = $_.FullName.Substring($ProjectRoot.Length).TrimStart('\', '/')
@@ -168,13 +169,7 @@ try {
               Select-Object -First 1
     $framework = $null
     if ($csproj) {
-        [xml]$proj = Get-Content $csproj.FullName -Raw
-        $tfsNode = $proj.SelectSingleNode('/Project/PropertyGroup/TargetFrameworks')
-        $tfs = if ($null -ne $tfsNode) { $tfsNode.InnerText } else { $null }
-        if (-not $tfs) {
-            $tfsNode = $proj.SelectSingleNode('/Project/PropertyGroup/TargetFramework')
-            $tfs = if ($null -ne $tfsNode) { $tfsNode.InnerText } else { $null }
-        }
+        $tfs = "$(dotnet msbuild $csproj.FullName -getProperty:TargetFrameworks 2>$null)".Trim()
         if ($tfs) {
             $nets = $tfs -split ';' |
                     Where-Object { $_ -match '^net\d' } |
